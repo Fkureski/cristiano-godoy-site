@@ -1,4 +1,4 @@
-name: Deploy (Cloudflare Pages)
+name: Deploy (Netlify)
 
 on:
   push:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PROJECT_NAME: cristiano-godoy
+  SITE_NAME: cristianogodoypersonal   # => https://cristianogodoypersonal.netlify.app
 
 jobs:
   check:
@@ -27,29 +27,47 @@ jobs:
   deploy:
     name: Publicar
     needs: check
+    # PRs de forks/Dependabot não têm acesso ao token
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      deployments: write
+    env:
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Montar pasta do site
         run: |
           mkdir -p _site
           cp -r index.html styles.css main.js assets _headers _site/
-      - name: Criar projeto no Cloudflare (só na primeira vez)
-        uses: cloudflare/wrangler-action@v3
-        continue-on-error: true
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages project create ${{ env.PROJECT_NAME }} --production-branch=main
+
+      - name: Criar site no Netlify (só na primeira vez)
+        run: |
+          code=$(curl -s -o /tmp/site.json -w "%{http_code}" \
+            -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
+            "https://api.netlify.com/api/v1/sites/$SITE_NAME.netlify.app")
+          if [ "$code" = "200" ]; then
+            echo "Site já existe."
+          else
+            curl -sf -X POST -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "{\"name\":\"$SITE_NAME\"}" \
+              https://api.netlify.com/api/v1/sites > /dev/null \
+              || { echo "::error::Não foi possível criar '$SITE_NAME' (nome já usado por outra conta?)"; exit 1; }
+            echo "Site criado."
+          fi
+
       - name: Deploy
         id: deploy
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy _site --project-name=${{ env.PROJECT_NAME }} --branch=${{ github.head_ref || github.ref_name }}
-      - name: Link
-        run: echo "### 🚀 Publicado em ${{ steps.deploy.outputs.deployment-url }}" >> $GITHUB_STEP_SUMMARY
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            FLAGS="--alias=pr-${{ github.event.number }}"
+          else
+            FLAGS="--prod"
+          fi
+          npx --yes netlify-cli@17 deploy --dir=_site --site="$SITE_NAME" $FLAGS --json > deploy.json
+          url=$(node -e "const d=require('./deploy.json');console.log(d.url||d.deploy_url)")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "### 🚀 Publicado em $url" >> "$GITHUB_STEP_SUMMARY"
