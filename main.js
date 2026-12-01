@@ -1,5 +1,5 @@
 // ===== Configuração (edite aqui) =====
-const WHATSAPP_NUMBER = "554187591078"; // +55 41 8759-1078
+const WHATSAPP_NUMBER = "5541987591078"; // +55 41 98759-1078
 const MESSAGES = {
   hero:  "Oi Cristiano! Vi seu site e quero começar a treinar com você. 💪",
   steps: "Oi Cristiano! Quero dar o primeiro passo. Como funciona o acompanhamento?",
